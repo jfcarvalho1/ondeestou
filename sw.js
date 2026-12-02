@@ -1,5 +1,5 @@
 "use strict";
-const CACHE_NAME = "onde-estou-shell-v1";
+const CACHE_NAME = "onde-estou-shell-v2";
 const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon.png"];
 
 self.addEventListener("install", event => {

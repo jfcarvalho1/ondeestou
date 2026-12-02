@@ -44,6 +44,7 @@ data class Resultado(
     val freguesia: String = "Não disponível",
     val concelho: String = "Não disponível",
     val distrito: String = "Não disponível",
+    val altitude: String = "Não disponível",
     val m: Double,
     val p: Double,
     val precisao: Float,
@@ -58,6 +59,7 @@ Freguesia: $freguesia
 Concelho: $concelho
 Distrito: $distrito
 ETRS89 / PT-TM06 (EPSG:3763): M ${"%.2f".format(Locale.US, m)}  P ${"%.2f".format(Locale.US, p)}
+Altitude: $altitude
 Precisão: ± ${precisao.toInt()} m
 Latitude: $latitude
 Longitude: $longitude"""
@@ -138,7 +140,7 @@ private fun OndeEstouScreen(
                 estado = "A obter posição GPS…"
                 try {
                     val loc = getLocation()
-                    estado = "A consultar DGT e OpenStreetMap…"
+                    estado = "A consultar DGT, GeoAPI.pt e OpenStreetMap…"
                     resultado = withContext(Dispatchers.IO) { consultar(loc) }
                     estado = if (resultado?.aviso.isNullOrBlank()) "Localização actualizada." else resultado!!.aviso
                 } catch (e: Exception) {
@@ -162,7 +164,7 @@ private fun OndeEstouScreen(
         resultado?.let { r ->
             InfoCard("MORADA", listOf("Rua" to r.rua, "Lugar" to r.lugar, "Código postal" to r.codigoPostal))
             InfoCard("LOCALIZAÇÃO ADMINISTRATIVA", listOf("Freguesia" to r.freguesia, "Concelho" to r.concelho, "Distrito" to r.distrito))
-            InfoCard("COORDENADAS", listOf("Sistema" to "ETRS89 / PT-TM06, EPSG:3763", "M" to "%.2f".format(Locale.US, r.m), "P" to "%.2f".format(Locale.US, r.p), "Precisão" to "± ${r.precisao.toInt()} m"))
+            InfoCard("COORDENADAS", listOf("Sistema" to "ETRS89 / PT-TM06, EPSG:3763", "M" to "%.2f".format(Locale.US, r.m), "P" to "%.2f".format(Locale.US, r.p), "Altitude" to r.altitude, "Precisão" to "± ${r.precisao.toInt()} m"))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -176,7 +178,7 @@ private fun OndeEstouScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("Freguesia, concelho e distrito: DGT, CAOP. Morada: OpenStreetMap. A localização é obtida no dispositivo.", color = Color.Gray, fontSize = 11.sp)
+        Text("Freguesia, concelho e distrito: DGT, CAOP. Rua, nº de porta, código postal e altitude: GeoAPI.pt. Lugar: OpenStreetMap. A localização é obtida no dispositivo.", color = Color.Gray, fontSize = 11.sp)
     }
 }
 
@@ -203,7 +205,9 @@ private fun consultar(loc: Location): Resultado {
     var freg = "Não disponível"
     var conc = "Não disponível"
     var dist = "Não disponível"
+    var alt = "Não disponível"
     var aviso = ""
+    var dgtOk = false
 
     try {
         val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=pt-PT&lat=${loc.latitude}&lon=${loc.longitude}"
@@ -226,10 +230,27 @@ private fun consultar(loc: Location): Resultado {
             freg = props.optString("freguesia", props.optString("Freguesia", "Não disponível"))
             conc = props.optString("municipio", props.optString("concelho", props.optString("Concelho", "Não disponível")))
             dist = props.optString("distrito_ilha", props.optString("distrito", props.optString("Distrito", "Não disponível")))
+            dgtOk = true
         } else aviso = "Aviso: a DGT não devolveu a divisão administrativa."
     } catch (_: Exception) { aviso = "Aviso: serviço DGT indisponível." }
 
-    return Resultado(rua, lugar, cp, freg, conc, dist, m, p, loc.accuracy, loc.latitude, loc.longitude, aviso)
+    // GeoAPI.pt: rua e nº de porta, código postal CTT, altitude; reserva para a freguesia
+    try {
+        val url = String.format(Locale.US, "https://json.geoapi.pt/gps/%.6f,%.6f", loc.latitude, loc.longitude)
+        val g = pedidoJson(url, false)
+        fun campo(k: String): String? = g.opt(k)?.toString()?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+        campo("rua")?.let { r -> rua = listOfNotNull(r, campo("n_porta")).joinToString(", ") }
+        campo("CP")?.let { cp = it }
+        campo("altitude_m")?.toDoubleOrNull()?.let { alt = "${kotlin.math.round(it).toInt()} m (aprox.)" }
+        if (!dgtOk && campo("freguesia") != null) {
+            freg = campo("freguesia")!!
+            conc = campo("concelho") ?: conc
+            dist = campo("distrito") ?: dist
+            aviso = "Aviso: DGT sem resposta, usei GeoAPI.pt."
+        }
+    } catch (_: Exception) { /* GeoAPI.pt em baixo: fica o OSM */ }
+
+    return Resultado(rua, lugar, cp, freg, conc, dist, alt, m, p, loc.accuracy, loc.latitude, loc.longitude, aviso)
 }
 
 private fun pedidoJson(endereco: String, osm: Boolean): JSONObject {

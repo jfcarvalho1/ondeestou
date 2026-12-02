@@ -39,7 +39,7 @@
 </head>
 <body>
   <h1>📍 Onde Estou</h1>
-  <p class="sub">GPS do iPhone · limites oficiais CAOP (DGT)</p>
+  <p class="sub">GPS do iPhone · CAOP (DGT) · GeoAPI.pt</p>
 
   <button id="btn">Onde estou?</button>
   <div id="estado"></div>
@@ -57,6 +57,7 @@
     </div>
     <div class="card">
       <div class="linha"><span class="rot">ETRS89 / PT-TM06<span class="fonte">EPSG:3763</span></span><span class="val mono" id="tm06">—</span></div>
+      <div class="linha"><span class="rot">Altitude</span><span class="val" id="alt">—</span></div>
       <div class="linha"><span class="rot">Precisão</span><span class="val" id="prec">—</span></div>
     </div>
     <div class="acoes">
@@ -66,13 +67,14 @@
   </div>
 
   <div class="rodape">Freguesia, concelho e distrito: CAOP — Direção-Geral do Território.<br>
-  Rua e lugar: OpenStreetMap (Nominatim). Coordenadas só em ETRS89 / PT-TM06 (EPSG:3763).</div>
+  Rua, nº de porta, código postal e altitude: GeoAPI.pt (dados abertos). Lugar: OpenStreetMap (Nominatim). Coordenadas só em ETRS89 / PT-TM06 (EPSG:3763).</div>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const DGT = "https://ogcapi.dgterritorio.gov.pt/collections/freguesias/items";
 const OSM = "https://nominatim.openstreetmap.org/reverse";
+const GEO = "https://json.geoapi.pt/gps/";
 let ultimoTexto = "";
 
 /* ---------- ETRS89 (lat/lon) -> PT-TM06 (EPSG:3763) ---------- */
@@ -130,6 +132,19 @@ async function moradaOSM(lat, lon){
   return j.address || {};
 }
 
+/* ---------- GeoAPI.pt: rua, nº porta, CP (CTT), altitude, freguesia ---------- */
+async function geoAPI(lat, lon){
+  const j = await getJSON(`${GEO}${lat.toFixed(6)},${lon.toFixed(6)}`, 20000);
+  const txt = v => (typeof v==="string" && v.trim()) ? v.trim()
+                 : (typeof v==="number" ? String(v) : null);
+  const alt = (typeof j.altitude_m==="number") ? j.altitude_m : parseFloat(j.altitude_m);
+  return {
+    rua: txt(j.rua), porta: txt(j.n_porta), cp: txt(j.CP),
+    alt: isFinite(alt) ? alt : null,
+    freg: txt(j.freguesia), conc: txt(j.concelho), dist: txt(j.distrito)
+  };
+}
+
 function poe(id, valor, fonte){
   const el=$(id);
   el.textContent = valor || "—";
@@ -148,21 +163,32 @@ $("btn").addEventListener("click", async () => {
     $("tm06").style.whiteSpace="pre";
     $("prec").textContent=`± ${Math.round(acc)} m`;
     $("mapa").href=`https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
-    ["rua","lugar","cp","freg","conc","dist"].forEach(i=>$(i).textContent="…");
-    $("estado").textContent="A consultar DGT e OpenStreetMap…";
+    ["rua","lugar","cp","freg","conc","dist","alt"].forEach(i=>$(i).textContent="…");
+    $("estado").textContent="A consultar DGT, GeoAPI.pt e OpenStreetMap…";
 
-    const [rDGT, rOSM] = await Promise.allSettled([caopDGT(lat,lon), moradaOSM(lat,lon)]);
+    const [rDGT, rOSM, rGEO] = await Promise.allSettled([caopDGT(lat,lon), moradaOSM(lat,lon), geoAPI(lat,lon)]);
     const a = rOSM.status==="fulfilled" ? rOSM.value : {};
     const c = rDGT.status==="fulfilled" ? rDGT.value : null;
+    const g = rGEO.status==="fulfilled" ? rGEO.value : null;
 
-    const rua = a.road ? (a.road + (a.house_number ? ", "+a.house_number : "")) : null;
+    // Rua e nº: GeoAPI.pt primeiro, OSM como reserva
+    let rua=null, fonteRua="OSM";
+    if(g && g.rua){ rua = g.rua + (g.porta ? ", "+g.porta : ""); fonteRua="GeoAPI.pt"; }
+    else if(a.road){ rua = a.road + (a.house_number ? ", "+a.house_number : ""); }
     const lugar = a.hamlet || a.isolated_dwelling || a.locality || a.neighbourhood ||
                   a.quarter || a.village || a.suburb || a.town || a.city || null;
-    poe("rua", rua, "OSM"); poe("lugar", lugar, "OSM"); poe("cp", a.postcode || null, "OSM");
+    // Código postal: GeoAPI.pt (base CTT, 7 dígitos) primeiro
+    const cp = (g && g.cp) || a.postcode || null;
+    const fonteCP = (g && g.cp) ? "GeoAPI.pt" : "OSM";
+    poe("rua", rua, fonteRua); poe("lugar", lugar, "OSM"); poe("cp", cp, fonteCP);
+    poe("alt", (g && g.alt!=null) ? `${Math.round(g.alt)} m` : null, "GeoAPI.pt (aprox.)");
 
     let fonteAdm="CAOP · DGT";
     let freg=c&&c.freg, conc=c&&c.conc, dist=c&&c.dist;
-    if(!c){ // sem resposta da DGT (fora do Continente ou serviço em baixo)
+    if(!c && g && g.freg){ // DGT sem resposta: GeoAPI.pt (também usa a CAOP)
+      fonteAdm="GeoAPI.pt (DGT indisponível)";
+      freg=g.freg; conc=g.conc; dist=g.dist;
+    } else if(!c){ // sem DGT nem GeoAPI
       fonteAdm="OSM (DGT indisponível)";
       freg = a.village || a.suburb || null;
       conc = a.municipality || a.city || a.town || null;
@@ -171,11 +197,12 @@ $("btn").addEventListener("click", async () => {
     poe("freg", freg, fonteAdm); poe("conc", conc, fonteAdm); poe("dist", dist, fonteAdm);
 
     ultimoTexto =
-      `Rua: ${rua||"—"}\nLugar: ${lugar||"—"}\nCód. postal: ${a.postcode||"—"}\n`+
+      `Rua: ${rua||"—"}\nLugar: ${lugar||"—"}\nCód. postal: ${cp||"—"}\n`+
       `Freguesia: ${freg||"—"}\nConcelho: ${conc||"—"}\nDistrito: ${dist||"—"}\n`+
-      `ETRS89 / PT-TM06 (EPSG:3763): M ${tm.x.toFixed(2)}  P ${tm.y.toFixed(2)} (±${Math.round(acc)} m)`;
+      `ETRS89 / PT-TM06 (EPSG:3763): M ${tm.x.toFixed(2)}  P ${tm.y.toFixed(2)} (±${Math.round(acc)} m)`+
+      ((g && g.alt!=null) ? `\nAltitude: ${Math.round(g.alt)} m (aprox.)` : "");
 
-    $("estado").textContent = new Date().toLocaleTimeString("pt-PT") + (c ? "" : " · aviso: DGT sem resposta, usei OSM");
+    $("estado").textContent = new Date().toLocaleTimeString("pt-PT") + (c ? "" : (g && g.freg ? " · aviso: DGT sem resposta, usei GeoAPI.pt" : " · aviso: DGT sem resposta, usei OSM"));
   }catch(e){
     let msg = e && e.message ? e.message : String(e);
     if(e && e.code===1) msg="Sem autorização de localização. Em Definições › Privacidade › Serviços de localização › Safari, escolhe “Ao usar a app”.";
