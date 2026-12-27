@@ -66,7 +66,6 @@
     </div>
     <div class="acoes">
       <a id="whats" href="#" target="_blank" rel="noopener">WhatsApp</a>
-      <button id="partilhar">Outras apps</button>
     </div>
     <div class="acoes">
       <button id="copiar">Copiar tudo</button>
@@ -87,9 +86,8 @@ let ultimoTexto = "";
 // Texto para copiar e partilhar; a ligação do WhatsApp fica logo pronta a tocar.
 function pronto(texto){
   ultimoTexto = texto;
-  $("whats").href = "https://wa.me/?text=" + encodeURIComponent(paraPartilhar());
+  $("whats").href = "https://wa.me/?text=" + encodeURIComponent(`Estou aqui:\n${texto}\n\nMapa: ${$("mapa").href}`);
 }
-const paraPartilhar = () => `Estou aqui:\n${ultimoTexto}\n\nMapa: ${$("mapa").href}`;
 // O aviso aparece no próprio botão: a linha de estado está no topo, fora do ecrã.
 function aviso(id, texto){
   const b=$(id), antes=b.dataset.t || (b.dataset.t=b.textContent);
@@ -232,14 +230,6 @@ $("btn").addEventListener("click", async () => {
   }finally{
     btn.disabled=false;
   }
-});
-
-// Lista de partilha do telemóvel (Mensagens, Mail, AirDrop…); sem ela, copia o texto.
-$("partilhar").addEventListener("click", async () => {
-  try{
-    if(navigator.share) await navigator.share({text: paraPartilhar()});
-    else { await navigator.clipboard.writeText(paraPartilhar()); aviso("partilhar","Texto copiado"); }
-  }catch(e){ if(e.name!=="AbortError") aviso("partilhar","Não deu: "+e.name); }
 });
 
 $("copiar").addEventListener("click", async () => {
