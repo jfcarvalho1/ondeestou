@@ -64,7 +64,10 @@
       <div class="linha"><span class="rot">Altitude</span><span class="val" id="alt">—</span></div>
       <div class="linha"><span class="rot">Precisão</span><span class="val" id="prec">—</span></div>
     </div>
-    <div class="acoes"><button id="partilhar">Partilhar</button></div>
+    <div class="acoes">
+      <a id="whats" href="#" target="_blank" rel="noopener">WhatsApp</a>
+      <button id="partilhar">Outras apps</button>
+    </div>
     <div class="acoes">
       <button id="copiar">Copiar tudo</button>
       <a id="mapa" href="#" target="_blank" rel="noopener">Ver no mapa</a>
@@ -81,6 +84,17 @@ const DGT = "https://ogcapi.dgterritorio.gov.pt/collections/freguesias/items";
 const OSM = "https://nominatim.openstreetmap.org/reverse";
 const GEO = "https://json.geoapi.pt/gps/";
 let ultimoTexto = "";
+// Texto para copiar e partilhar; a ligação do WhatsApp fica logo pronta a tocar.
+function pronto(texto){
+  ultimoTexto = texto;
+  $("whats").href = "https://wa.me/?text=" + encodeURIComponent(paraPartilhar());
+}
+const paraPartilhar = () => `Estou aqui:\n${ultimoTexto}\n\nMapa: ${$("mapa").href}`;
+// O aviso aparece no próprio botão: a linha de estado está no topo, fora do ecrã.
+function aviso(id, texto){
+  const b=$(id), antes=b.dataset.t || (b.dataset.t=b.textContent);
+  b.textContent=texto; clearTimeout(b.relogio); b.relogio=setTimeout(()=>b.textContent=antes, 2500);
+}
 
 /* ---------- ETRS89 (lat/lon) -> PT-TM06 (EPSG:3763) ---------- */
 function ptTM06(latDeg, lonDeg){
@@ -158,7 +172,7 @@ function poe(id, valor, fonte){
 
 $("btn").addEventListener("click", async () => {
   const btn=$("btn");
-  btn.disabled=true; ultimoTexto=""; $("estado").textContent="A obter posição GPS…";
+  btn.disabled=true; $("estado").textContent="A obter posição GPS…";
   try{
     const pos = await getPos();
     const lat=pos.coords.latitude, lon=pos.coords.longitude, acc=pos.coords.accuracy;
@@ -167,6 +181,8 @@ $("btn").addEventListener("click", async () => {
     $("tm06").textContent=`M ${tm.x.toFixed(2)}\nP ${tm.y.toFixed(2)}`;
     $("prec").textContent=`± ${Math.round(acc)} m`;
     $("mapa").href=`https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+    const coord=`ETRS89 / PT-TM06 (EPSG:3763): M ${tm.x.toFixed(2)}  P ${tm.y.toFixed(2)} (±${Math.round(acc)} m)`;
+    pronto(coord);  // já dá para partilhar, mesmo que a morada demore ou falhe
     ["rua","lugar","cp","freg","conc","dist","alt"].forEach(i=>$(i).textContent="…");
     $("estado").textContent="A consultar DGT, GeoAPI.pt e OpenStreetMap…";
 
@@ -200,11 +216,11 @@ $("btn").addEventListener("click", async () => {
     }
     poe("freg", freg, fonteAdm); poe("conc", conc, fonteAdm); poe("dist", dist, fonteAdm);
 
-    ultimoTexto =
+    pronto(
       `Rua: ${rua||"—"}\nLugar: ${lugar||"—"}\nCód. postal: ${cp||"—"}\n`+
       `Freguesia: ${freg||"—"}\nConcelho: ${conc||"—"}\nDistrito: ${dist||"—"}\n`+
-      `ETRS89 / PT-TM06 (EPSG:3763): M ${tm.x.toFixed(2)}  P ${tm.y.toFixed(2)} (±${Math.round(acc)} m)`+
-      ((g && g.alt!=null) ? `\nAltitude: ${Math.round(g.alt)} m (aprox.)` : "");
+      coord+
+      ((g && g.alt!=null) ? `\nAltitude: ${Math.round(g.alt)} m (aprox.)` : ""));
 
     $("estado").textContent = new Date().toLocaleTimeString("pt-PT") + (c ? "" : (g && g.freg ? " · aviso: DGT sem resposta, usei GeoAPI.pt" : " · aviso: DGT sem resposta, usei OSM"));
   }catch(e){
@@ -218,19 +234,17 @@ $("btn").addEventListener("click", async () => {
   }
 });
 
-// Lista de partilha do telemóvel (WhatsApp, Mensagens, Mail…); sem ela, abre o WhatsApp.
+// Lista de partilha do telemóvel (Mensagens, Mail, AirDrop…); sem ela, copia o texto.
 $("partilhar").addEventListener("click", async () => {
-  if(!ultimoTexto){ $("estado").textContent="Espera pelos resultados e tenta outra vez."; return; }
-  const text = `Estou aqui:\n${ultimoTexto}\n\nMapa: ${$("mapa").href}`;
-  if(!navigator.share){ window.open("https://wa.me/?text="+encodeURIComponent(text), "_blank", "noopener"); return; }
-  try{ await navigator.share({text}); }
-  catch(e){ if(e.name!=="AbortError") $("estado").textContent="Não deu para partilhar. Usa o Copiar tudo."; }
+  try{
+    if(navigator.share) await navigator.share({text: paraPartilhar()});
+    else { await navigator.clipboard.writeText(paraPartilhar()); aviso("partilhar","Texto copiado"); }
+  }catch(e){ if(e.name!=="AbortError") aviso("partilhar","Não deu: "+e.name); }
 });
 
 $("copiar").addEventListener("click", async () => {
-  if(!ultimoTexto){ $("estado").textContent="Espera pelos resultados e tenta outra vez."; return; }
-  try{ await navigator.clipboard.writeText(ultimoTexto); $("estado").textContent="Copiado"; }
-  catch(e){ $("estado").textContent="Não deu para copiar."; }
+  try{ await navigator.clipboard.writeText(ultimoTexto); aviso("copiar","Copiado"); }
+  catch(e){ aviso("copiar","Não deu"); }
 });
 </script>
 <script>
