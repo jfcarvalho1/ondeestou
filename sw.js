@@ -1,5 +1,5 @@
 "use strict";
-const CACHE_NAME = "onde-estou-shell-v2";
+const CACHE_NAME = "onde-estou-shell-v3";
 const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon.png"];
 
 self.addEventListener("install", event => {
@@ -14,7 +14,10 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).then(response => {
-      if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put("./index.html", response.clone()));
+      if (response.ok) {
+        const copy = response.clone();  // copiar já: depois de devolvida, a resposta não se pode ler outra vez
+        caches.open(CACHE_NAME).then(cache => cache.put("./index.html", copy));
+      }
       return response;
     }).catch(() => caches.match("./index.html")));
     return;
