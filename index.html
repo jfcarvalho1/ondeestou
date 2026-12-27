@@ -64,6 +64,7 @@
       <div class="linha"><span class="rot">Altitude</span><span class="val" id="alt">—</span></div>
       <div class="linha"><span class="rot">Precisão</span><span class="val" id="prec">—</span></div>
     </div>
+    <div class="acoes"><button id="partilhar">Partilhar</button></div>
     <div class="acoes">
       <button id="copiar">Copiar tudo</button>
       <a id="mapa" href="#" target="_blank" rel="noopener">Ver no mapa</a>
@@ -157,7 +158,7 @@ function poe(id, valor, fonte){
 
 $("btn").addEventListener("click", async () => {
   const btn=$("btn");
-  btn.disabled=true; $("estado").textContent="A obter posição GPS…";
+  btn.disabled=true; ultimoTexto=""; $("estado").textContent="A obter posição GPS…";
   try{
     const pos = await getPos();
     const lat=pos.coords.latitude, lon=pos.coords.longitude, acc=pos.coords.accuracy;
@@ -217,8 +218,17 @@ $("btn").addEventListener("click", async () => {
   }
 });
 
+// Lista de partilha do telemóvel (WhatsApp, Mensagens, Mail…); sem ela, abre o WhatsApp.
+$("partilhar").addEventListener("click", async () => {
+  if(!ultimoTexto){ $("estado").textContent="Espera pelos resultados e tenta outra vez."; return; }
+  const text = `Estou aqui:\n${ultimoTexto}\n\nMapa: ${$("mapa").href}`;
+  if(!navigator.share){ window.open("https://wa.me/?text="+encodeURIComponent(text), "_blank", "noopener"); return; }
+  try{ await navigator.share({text}); }
+  catch(e){ if(e.name!=="AbortError") $("estado").textContent="Não deu para partilhar. Usa o Copiar tudo."; }
+});
+
 $("copiar").addEventListener("click", async () => {
-  if(!ultimoTexto) return;
+  if(!ultimoTexto){ $("estado").textContent="Espera pelos resultados e tenta outra vez."; return; }
   try{ await navigator.clipboard.writeText(ultimoTexto); $("estado").textContent="Copiado"; }
   catch(e){ $("estado").textContent="Não deu para copiar."; }
 });
